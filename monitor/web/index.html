@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>软路由线路监控</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="nameplate" id="nameplate"><i></i></span>
+    <span class="title">软路由线路监控</span>
+  </div>
+  <div class="meta">
+    <span id="last">最后更新于 --:--:--</span>
+    <button id="refresh" type="button">立即刷新</button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<div id="readout"></div>
+
+<main>
+  <section id="topo">
+    <h2>线路走向<span class="hint">墙口 → 网线 → 账号。线牌上的五格指示灯从左到右是物理、接口、网关、认证、路由；坏的那一格变红，后面几格熄灭</span></h2>
+    <div id="tree-wrap">
+      <svg id="tree" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="线路走向图"></svg>
+    </div>
+  </section>
+
+  <section id="detail">
+    <h2>线路明细<span id="detail-dev"></span></h2>
+    <div id="detail-body"></div>
+  </section>
+
+  <section id="pool" class="hidden">
+    <h2>账号池管理<span class="hint" id="pool-hint"></span></h2>
+    <div id="pool-panel">
+      <div class="pool-toolbar">
+        <div class="pool-left">
+          <div class="mode-switch" role="group" aria-label="换号模式切换">
+            <button id="mode-auto" type="button" class="mode-btn"><i></i>自动换号</button>
+            <button id="mode-manual" type="button" class="mode-btn"><i></i>手动模式</button>
+          </div>
+          <div class="pool-badges" id="pool-badges"></div>
+        </div>
+        <div class="pool-controls">
+          <button id="pool-check-all" type="button">全池体检</button>
+          <button id="pool-add-toggle" type="button">+ 新增账号</button>
+          <button id="pool-retired-toggle" type="button">已归档 (0)</button>
+        </div>
+      </div>
+
+      <div id="pool-feedback" class="pool-feedback hidden">
+        <span id="pool-feedback-msg"></span>
+        <button id="pool-feedback-close" type="button" class="btn-ghost" title="关闭提示">×</button>
+      </div>
+
+      <form id="pool-add-form" class="pool-add-form hidden" autocomplete="off">
+        <input id="pool-add-user" type="text" placeholder="学号（4~32位）" required>
+        <input id="pool-add-pass" type="password" placeholder="校园网密码" required>
+        <input id="pool-add-note" type="text" placeholder="备注（可选，默认：面板新增）">
+        <button id="pool-add-submit" type="submit" class="btn-primary">加入账号池</button>
+        <button id="pool-add-cancel" type="button">取消</button>
+      </form>
+
+      <div id="pool-zones" class="pool-zones"></div>
+
+      <div id="pool-retired-wrap" class="pool-retired-wrap hidden">
+        <div class="pool-subhead">
+          <span>已移出归档账号（不回显密码，可随时恢复）</span>
+          <button id="pool-retired-refresh" type="button" class="btn-sm">刷新归档</button>
+        </div>
+        <div id="pool-retired-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="timeline">
+    <h2>状态时间线<span class="hint">最近 60 次轮询，从左到右由旧到新；悬停色块看当次五层状态</span></h2>
+    <div id="tl"></div>
+  </section>
+
+  <section id="switch">
+    <h2>路由器网口<span class="hint" id="sw-info"></span></h2>
+    <div id="swpanel"></div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

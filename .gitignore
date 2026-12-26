@@ -1,0 +1,39 @@
+# 严禁提交任何真实配置、凭据、私钥、日志与缓存
+**/config.json
+**/labels.json
+**/known_hosts*
+**/logs/
+**/*.log
+**/*.jsonl
+**/*.bak*
+**/*.key
+**/*.pem
+**/*_ed25519*
+**/*_rsa*
+
+# 路由器真实配置与账号文件（放行 config.example 模板）
+**/raas*.conf
+!router/config.example/raas-acct.example.conf
+**/mwan-lines.conf
+**/portal.conf
+**/accounts.tsv
+**/state.tsv
+**/retired.tsv
+**/bind-*.conf
+**/bonding.conf
+**/game-escort.conf
+**/glorytun/key
+**/raas-pool/config.conf
+**/raas-obs.ck
+**/*.tmp.*
+**/authorized_keys
+
+# 本地 Windows 启动器（仅保留 .example.vbs）与本地脱敏自检脚本
+monitor/start.vbs
+scripts/check-sanitize.py
+
+# Python / OS 临时文件
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db

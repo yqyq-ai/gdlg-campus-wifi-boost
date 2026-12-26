@@ -1,0 +1,9 @@
+{
+  "host": "root@192.168.1.1",
+  "port": 18765,
+  "poll_interval": 30,
+  "mon_key": "~/.ssh/mon_ed25519",
+  "pool_key": "~/.ssh/pool_ed25519",
+  "known_hosts": "./known_hosts_mon",
+  "ssh_bin": "ssh"
+}
