@@ -76,3 +76,11 @@ done
 echo "BEGIN pool"
 sh /root/raas-pool.sh status --json 2>/dev/null
 echo "END pool"
+
+echo "BEGIN escort"
+[ -x /usr/local/bin/game-escort.sh ] && /usr/local/bin/game-escort.sh status 2>/dev/null
+echo "END escort"
+
+echo "BEGIN bond"
+[ -x /usr/local/bin/glorytun-ctl.sh ] && /usr/local/bin/glorytun-ctl.sh status-json 2>/dev/null
+echo "END bond"

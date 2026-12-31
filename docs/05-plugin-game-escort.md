@@ -2,7 +2,7 @@
 
 > **适合人群**：宿舍开了 4~10 线满速下载，但自己打竞技网游（CS2 / Valorant / 英雄联盟 / Apex 等）时不想被抢占带宽、不想跳 Ping 或丢包的玩家。  
 > **额外成本**：**¥0**（纯利用基础盘已有的 1 条独立主力线做物理隔离）。  
-> **使用方式说明**：本插件当前以**独立路由器脚本**（`plugins/game-escort/game-escort.sh`）形式提供，通过 SSH 命令行执行 `on / off / renew / status` 控制；桌面面板自动检测与一键按钮将在后续版本合入。
+> **使用方式说明**：本插件由路由器脚本（`plugins/game-escort/game-escort.sh`）与 PC 监控面板（`monitor/game_escort.py`）联动驱动，**v1.1 已合入桌面面板三态一键开关、自动游戏识别、5 分钟自动续约与专线抢网告警**（亦支持纯 SSH 命令行控制）。未安装本插件时面板自动隐藏对应卡片。
 
 ---
 
@@ -31,8 +31,10 @@ flowchart LR
 1. **正交 `fwmark` 路由隔离（不改全局路由表）**：
    - 在 `mangle PREROUTING` 链首部插入 `GAME_ESCORT` 链，对主力 PC 源 IP 打标 `0x200`（自动放行内网、组播与管理网段）；
    - 通过 `ip rule pref 90 fwmark 0x200/0x200 lookup 101` 将标记流量固定送往 `eth1` 专属源路由表（`table 101`）。
-2. **零侵入设计思路（规划与自行集成参考）**：
-   - 若后续自行在 PC 端联动自动触发，推荐仅采用公开的系统状态读取方式（如读取 Steam 注册表状态或只读进程快照），**避免调用 `OpenProcess` 或任何内存注入/挂钩**（具体反作弊兼容性仍需以游戏官方策略为准并自行验证）。
+2. **零侵入自动识别（v1.1 已内置 `monitor/game_escort.py`）**：
+   - Windows 平台支持全自动识别：Steam 游戏只读注册表 `HKCU\Software\Valve\Steam\RunningAppID`，非 Steam 网游仅调用只读进程快照 `CreateToolhelp32Snapshot` 匹配 `games.json` 列表，**绝不调用 `OpenProcess` 或任何内存注入/挂钩**（具体反作弊兼容性仍以各游戏官方策略为准）；
+   - 带防抖保护（连续 2 次命中自动开启，退出满 90 秒自动释放）与**专线双向抢网告警**（护航期间若独占线持续下行 ≥ 16 Mbps 或上行 ≥ 12 Mbps，面板与托盘气泡自动提醒排查本机后台下载/云同步）；
+   - macOS / Linux 平台跳过自动进程检测，仍可通过面板「强制开启 / 强制关闭」一键控制。
 3. **15 分钟心跳租约自愈**：
    - 护航开启后可定期调用 `game-escort.sh renew` 续约，并在路由器定时任务（`cron` 每分钟）中调用 `game-escort.sh check-lease`；若超过 **15 分钟**未续约，自动解除护航态并释放 `eth1` 回到共享池，绝不永久锁死线路。
 
@@ -49,7 +51,11 @@ flowchart LR
 3. **路由器侧部署护航控制脚本（`game-escort.sh`）**：
    - 支持 `on` / `off` / `renew` / `check-lease` / `status`；
    - 开启时自动把 `eth1` 从其他设备的默认 ECMP 池里临时摘除（实现真正独占），关闭或超时后自动恢复并回 ECMP 池。
-4. **命令行启停控制**：直接通过 `sh /usr/local/bin/game-escort.sh on` 开启、`off` 关闭、`status` 查看 JSON 状态（建议同时在 `cron` 里加一条 `* * * * * /usr/local/bin/game-escort.sh check-lease` 启用超时自动释放）。
+4. **对接桌面面板一键控制与自动识别（v1.1）**：
+   - 确认路由器已同步最新 `router/mon.sh`（只读采集 `BEGIN escort`）与 `router/pool-rpc.sh`（白名单 `game-escort on|off|renew|status`），并在 `cron` 里加 `* * * * * /usr/local/bin/game-escort.sh check-lease`；
+   - 在 PC 端复制 `monitor/games.example.json` 为 `monitor/games.json`，按需增删非 Steam 游戏进程名、独占口名（默认 `eth1`）与抢网告警阈值；
+   - 启动监控面板后，顶部控制台会自动出现 **「🎮 游戏护航模式」** 三态开关（`自动护航 / 强制开启 / 强制关闭`），Windows 托盘右键同步支持切换；激活护航后，拓扑图与状态时间线上的独占线路会自动切换为**天蓝色护航态**，不误报异常。
+5. **纯命令行控制（无面板场景）**：仍可直接通过 `sh /usr/local/bin/game-escort.sh on` 开启、`off` 关闭、`status` 查看 JSON 状态。
 
 ---
 

@@ -1,7 +1,7 @@
 'use strict';
 
 const LAYERS = ['物理', '接口', '网关', '认证', '路由'];
-const LAYER_SYM = { G: '✓', R: '✗', '?': '?', '-': '–' };
+const LAYER_SYM = { G: '✓', E: '🎮', R: '✗', '?': '?', '-': '–' };
 // 按墙口分组的克制硬件色系（最多 3 个主力墙口色，同墙口虚拟口用同色系降饱和派生色，不再彩虹撞色）
 const WALL_PALETTE = [
   { main: '#3EC2D4', virt: '#2E8FA0', glow: 'rgba(62, 194, 212, .55)' }, // 墙口① 光学青
@@ -27,6 +27,7 @@ let selected = null;
 let lastState = null;
 let lastHist = null;
 let poolBusy = false;
+let deckBusy = false;
 let retiredOpen = false;
 let draggingId = null;
 let draggingAcct = null;
@@ -123,13 +124,13 @@ function expandLayers(v) {
 }
 
 function edgeState(state) {
-  if (state === 'online') return 'ok';
+  if (state === 'online' || state === 'escort') return 'ok';
   if (state === 'bad') return 'bad';
   return 'unknown';
 }
 
 function speakLayers(l) {
-  const word = { ok: '通', bad: '不通', unknown: '待确认', gray: '未测' };
+  const word = { ok: '通', escort: '游戏护航独占', bad: '不通', unknown: '待确认', gray: '未测' };
   return LAYERS.map((n, i) => n + (word[l.display[i]] || '未知')).join('，');
 }
 
@@ -341,7 +342,9 @@ function rowNode(r, l, flash, isSel) {
     l.rate ? '↓ ' + fmtRate(l.rate.rx_bps) : '↓ --'));
   g.appendChild(el('text', { x: px + RATE_X, y: top + 40, class: 'rate' },
     l.rate ? '↑ ' + fmtRate(l.rate.tx_bps) : '↑ --'));
-  if (l.virtual) {
+  if (l.escorted) {
+    g.appendChild(el('text', { x: px + MARK_X, y: cy + 4, class: 'escort-tag', 'text-anchor': 'end' }, '🎮护航'));
+  } else if (l.virtual) {
     g.appendChild(el('text', { x: px + MARK_X, y: cy + 4, class: 'virt', 'text-anchor': 'end' }, '虚拟口'));
   }
   for (let i = 0; i < 5; i++) {
@@ -544,7 +547,7 @@ function drawReadout(s) {
       cls: sm.bad ? 'bad' : (sm.unknown ? 'warn' : 'ok') },
     { k: '异常', v: String(sm.bad), cls: sm.bad ? 'bad' : 'ok',
       s: sm.unknown ? `另有 ${sm.unknown} 条待确认` : '无' },
-    { k: 'ECMP', v: `${sm.ecmp} 路`, s: '等权分流' },
+    { k: 'ECMP', v: `${sm.ecmp} 路`, s: sm.escort ? '护航线独占中' : '等权分流' },
     { k: '守护进程', v: r.guard_alive ? '存活' : '已死', cls: r.guard_alive ? 'ok' : 'bad',
       s: r.guard_pid ? `pid ${r.guard_pid}` : '' },
     { k: '路由器', v: r.uptime_sec != null ? fmtUptime(r.uptime_sec) : '--', s: '已运行' },
@@ -721,8 +724,9 @@ function drawDetail(s) {
     ['认证', l.auth_code == null ? '未测'
       : `HTTP ${l.auth_code}` + (l.auth_ms != null ? ` · ${l.auth_ms.toFixed(0)} ms` : '')],
     ['守护判定', l.checkp || '--'],
-    ['路由', l.in_ecmp ? (l.excluded ? '在 nexthop 中但已排除' : '在默认路由 nexthop 中')
-      : '不在默认路由 nexthop 里'],
+    ['路由', l.escorted ? '🎮 游戏护航独占（主力 PC 专享，已移出全屋 ECMP）'
+      : (l.in_ecmp ? (l.excluded ? '在 nexthop 中但已排除' : '在默认路由 nexthop 中')
+      : '不在默认路由 nexthop 里')],
   ];
   for (const [k, v] of pairs) {
     const dt = document.createElement('dt');
@@ -1165,7 +1169,7 @@ function drawTimeline(h, s) {
     for (let i = 0; i < h.times.length; i++) {
       const v = seq[i];
       const c = div('tl-c ' + (!v ? 'none'
-        : (v.indexOf('R') >= 0 ? 'bad' : (v.indexOf('?') >= 0 ? 'unknown' : 'ok'))));
+        : (v.indexOf('R') >= 0 ? 'bad' : (v.indexOf('?') >= 0 ? 'unknown' : (v.indexOf('E') >= 0 ? 'escort' : 'ok')))));
       c.title = h.times[i].slice(11) + '　' + expandLayers(v);
       cells.appendChild(c);
     }
@@ -1174,6 +1178,7 @@ function drawTimeline(h, s) {
   }
   const lg = div('tl-legend');
   lg.innerHTML = '<span><i style="background:var(--tl-ok)"></i>五层全通（左侧色块按所属墙口配色）</span>'
+    + '<span><i style="background:var(--escort)"></i>游戏护航独占</span>'
     + '<span><i style="background:var(--bad)"></i>有层故障</span>'
     + '<span><i style="background:var(--unknown)"></i>有待确认</span>'
     + '<span><i style="border:1px dashed var(--seam-strong)"></i>该次无记录</span>';
@@ -1251,10 +1256,202 @@ function drawHeader(s) {
   }
 }
 
+function setDeckBtnState(elBtn, isOn, tone) {
+  elBtn.classList.remove('active-ok', 'active-escort', 'active-off', 'is-dim');
+  elBtn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+  if (isOn) {
+    elBtn.classList.add('active-' + tone);
+  } else {
+    elBtn.classList.add('is-dim');
+  }
+}
+
+function showDeckError(msg) {
+  const poolSec = document.getElementById('pool');
+  if (poolSec && !poolSec.classList.contains('hidden')) {
+    showPoolFeedback('bad', msg);
+    return;
+  }
+  const banner = document.getElementById('banner');
+  if (banner) {
+    banner.textContent = msg;
+    banner.classList.remove('hidden');
+  }
+}
+
+function drawControlDeck(s) {
+  const deck = document.getElementById('control-deck');
+  const eCard = document.getElementById('escort-card');
+  const bCard = document.getElementById('bond-card');
+  if (!deck || !eCard || !bCard) return;
+
+  const ec = s.escort_ctrl || {};
+  const rEsc = s.escort || ec.router || null;
+  const hasEscort = Boolean(rEsc || ec.available === true);
+  const hasBond = Boolean(s.bond != null);
+
+  eCard.classList.toggle('hidden', !hasEscort);
+  bCard.classList.toggle('hidden', !hasBond);
+  deck.classList.toggle('hidden', !hasEscort && !hasBond);
+
+  if (hasEscort) {
+    const mode = ec.mode || 'auto';
+    const active = Boolean(ec.active || (rEsc && rEsc.active));
+    const edev = (rEsc && rEsc.dev) || ec.dev || 'eth1';
+    const totalLines = (s.summary && s.summary.total) || 0;
+    const otherLines = Math.max(0, totalLines - 1);
+
+    const eSub = document.getElementById('escort-sub');
+    const eLed = document.getElementById('escort-led');
+    const eMeta = document.getElementById('escort-meta');
+    const bAuto = document.getElementById('escort-auto');
+    const bOn = document.getElementById('escort-on');
+    const bOff = document.getElementById('escort-off');
+
+    if (eSub) eSub.textContent = `${edev} 物理独占 · 15 分钟心跳自愈`;
+    eCard.classList.toggle('escort-active', active);
+    eCard.classList.toggle('warn-active', Boolean(ec.eth1_warn));
+    eLed.className = 'deck-led ' + (ec.eth1_warn ? 'warn' : (active ? 'escort' : (mode === 'force_off' ? 'off' : 'idle')));
+    setDeckBtnState(bAuto, mode === 'auto', active ? 'escort' : 'ok');
+    setDeckBtnState(bOn, mode === 'force_on', 'escort');
+    setDeckBtnState(bOff, mode === 'force_off', 'off');
+    bAuto.disabled = deckBusy;
+    bOn.disabled = deckBusy;
+    bOff.disabled = deckBusy;
+
+    const parts = [];
+    if (active) {
+      parts.push(`护航激活中（${edev} 物理独占` + (otherLines ? `，其余设备走 ${otherLines} 线` : '') + '）');
+      if (ec.detected_game) parts.push('识别游戏：' + ec.detected_game);
+      else if (rEsc && rEsc.reason) parts.push('原因：' + rEsc.reason);
+      if (ec.cooldown_left > 0) parts.push(`退出冷却 ${ec.cooldown_left}s`);
+      if (rEsc && rEsc.ttl_sec != null && rEsc.ttl_sec > 0) parts.push(`心跳租约剩余 ${Math.ceil(rEsc.ttl_sec / 60)} 分`);
+    } else if (mode === 'force_off') {
+      parts.push('已强制关闭（忽略自动检测，全屋共享 ECMP）');
+    } else if (ec.auto_detect_supported === false) {
+      parts.push('自动检测仅支持 Windows，当前平台请使用「强制开启 / 强制关闭」');
+    } else {
+      parts.push('待机自动监听中（Steam 注册表 RunningAppID + 非 Steam 只读快照）');
+      if (ec.detected_game) parts.push('检测到 ' + ec.detected_game + '（防抖确认中…）');
+    }
+    if (ec.eth1_warn) {
+      const rxText = `${((ec.eth1_mbps || 0) / 8).toFixed(1)} MB/s`;
+      const txText = `${((ec.eth1_tx_mbps || 0) / 8).toFixed(1)} MB/s`;
+      if (ec.eth1_warn_dir === 'both') {
+        parts.push(`⚠ ${edev} 后台双向偏高（下行 ${rxText} / 上行 ${txText}），请检查下载/同步`);
+      } else if (ec.eth1_warn_dir === 'tx') {
+        parts.push(`⚠ ${edev} 后台上行偏高 ${txText}，请检查云同步/上传/文件传输`);
+      } else {
+        parts.push(`⚠ ${edev} 后台下行偏高 ${rxText}，请检查 Steam/网盘/系统更新`);
+      }
+    }
+    if (ec.last_error) parts.push('错误：' + ec.last_error);
+    eMeta.textContent = parts.join(' · ');
+  }
+
+  if (hasBond) {
+    const bond = s.bond || {};
+    const bRunning = Boolean(bond.running);
+    const bSub = document.getElementById('bond-sub');
+    const bLed = document.getElementById('bond-led');
+    const bMeta = document.getElementById('bond-meta');
+    const btnBOn = document.getElementById('bond-on');
+    const btnBOff = document.getElementById('bond-off');
+    const bQuota = document.getElementById('bond-quota');
+    const bQuotaVal = document.getElementById('bond-quota-val');
+    const bQuotaFill = document.getElementById('bond-quota-fill');
+
+    const shapeMbps = Number(bond.shape_mbps) || 85;
+    const tunDev = bond.dev || 'gt0';
+    if (bSub) bSub.textContent = `Glorytun ${tunDev} · ${shapeMbps}M CAKE 软限 · 每日双水位保护`;
+
+    const dayBytes = Number(bond.day_user_bytes);
+    const hasQuota = Number.isFinite(dayBytes) && dayBytes >= 0;
+    const warnGb = Number(bond.warn_gb) || 8;
+    const critGb = Number(bond.crit_gb) || 12;
+    const dayGb = hasQuota ? dayBytes / 1073741824 : 0;
+    const rawCloud = bond.day_cloud_bytes != null ? bond.day_cloud_bytes : bond.day_aliyun_bytes;
+    const cloudGb = hasQuota ? (Number(rawCloud) || dayBytes * 2.125) / 1073741824 : 0;
+    const qLevel = !hasQuota ? 'ok' : (dayGb >= critGb ? 'bad' : (dayGb >= warnGb ? 'warn' : 'ok'));
+
+    bCard.classList.toggle('bond-active', bRunning && qLevel === 'ok');
+    bCard.classList.toggle('warn-active', qLevel === 'warn');
+    bCard.classList.toggle('bad-active', qLevel === 'bad');
+    bLed.className = 'deck-led ' + (qLevel === 'bad' ? 'bad' : (qLevel === 'warn' ? 'warn' : (bRunning ? ((bond.up_ok || 0) >= 4 ? 'ok' : 'warn') : 'off')));
+    setDeckBtnState(btnBOn, bRunning, 'ok');
+    setDeckBtnState(btnBOff, !bRunning, 'off');
+    btnBOn.disabled = deckBusy;
+    btnBOff.disabled = deckBusy;
+
+    if (bRunning) {
+      bMeta.textContent = `运行中 · 隧道 ${tunDev} · 聚合路径 ${bond.up_ok || 0}/${bond.total || 0} UP OK · 限速 ${shapeMbps}M`;
+    } else {
+      bMeta.textContent = '已关闭 · 隧道已停用，所有国内流量走本地多线 ECMP';
+    }
+    if (bQuota && bQuotaVal && bQuotaFill) {
+      if (hasQuota) {
+        bQuota.classList.remove('hidden', 'q-ok', 'q-warn', 'q-bad');
+        bQuota.classList.add('q-' + qLevel);
+        const pct = Math.min(100, (dayGb / critGb) * 100);
+        const label = dayGb < 0.1
+          ? `${(dayBytes / 1048576).toFixed(1)} MB / ${warnGb}.0 GB`
+          : `${dayGb.toFixed(2)} / ${warnGb}.0 GB`;
+        const tag = qLevel === 'bad' ? ' · ⚠ 触发红警' : (qLevel === 'warn' ? ' · ⚠ 接近上限' : '');
+        bQuotaVal.textContent = label + tag;
+        bQuotaFill.style.width = pct.toFixed(1) + '%';
+        bQuota.title = `${bond.day_date || '今日'} 用户流量 ${dayGb.toFixed(2)} GB · 云端双向估算 ${cloudGb.toFixed(2)} GB (×2.125) · 警戒 ${warnGb} GB / 红线 ${critGb} GB`;
+      } else {
+        bQuota.classList.add('hidden');
+      }
+    }
+  }
+}
+
+async function setEscortModeUI(mode) {
+  if (deckBusy) return;
+  deckBusy = true;
+  if (lastState) drawControlDeck(lastState);
+  try {
+    const r = await fetch('/api/escort', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    });
+    const res = await r.json();
+    if (!res.ok) showDeckError(res.message || res.error || '切换游戏护航失败');
+  } catch (e) {
+    showDeckError('切换游戏护航请求失败：' + e);
+  } finally {
+    deckBusy = false;
+    setTimeout(tick, 350);
+  }
+}
+
+async function setBondEnabledUI(enabled) {
+  if (deckBusy) return;
+  deckBusy = true;
+  if (lastState) drawControlDeck(lastState);
+  try {
+    const r = await fetch('/api/bond', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    const res = await r.json();
+    if (!res.ok) showDeckError(res.message || res.error || '切换单流聚合失败');
+  } catch (e) {
+    showDeckError('切换单流聚合请求失败：' + e);
+  } finally {
+    deckBusy = false;
+    setTimeout(tick, 450);
+  }
+}
+
 function render(s, h) {
   syncPalette(s);
   drawHeader(s);
   drawReadout(s);
+  drawControlDeck(s);
   drawDetail(s);
   drawPool(s);
   const sig = JSON.stringify([s.ts, s.ok, s.summary, s.tree, s.switch, selected,
@@ -1362,6 +1559,12 @@ document.getElementById('tree').addEventListener('keydown', (e) => {
   e.preventDefault();
   toggleLine(g.getAttribute('data-dev'));
 });
+
+document.getElementById('escort-auto').addEventListener('click', () => setEscortModeUI('auto'));
+document.getElementById('escort-on').addEventListener('click', () => setEscortModeUI('force_on'));
+document.getElementById('escort-off').addEventListener('click', () => setEscortModeUI('force_off'));
+document.getElementById('bond-on').addEventListener('click', () => setBondEnabledUI(true));
+document.getElementById('bond-off').addEventListener('click', () => setBondEnabledUI(false));
 
 document.getElementById('refresh').addEventListener('click', async () => {
   const b = document.getElementById('refresh');

@@ -207,9 +207,11 @@ def build(scalars, blocks, labels=None, prev=None, now=None):
             "ts_epoch": now,
             "lines": [],
             "tree": [],
-            "summary": {"total": 0, "online": 0, "bad": 0, "unknown": 0, "ecmp": 0},
+            "summary": {"total": 0, "online": 0, "escort": 0, "bad": 0, "unknown": 0, "ecmp": 0},
             "switch": {"known": False, "ports": []},
             "router": {},
+            "escort": None,
+            "bond": None,
         }
 
     netlist = set(blocks.get("netlist", "").split())
@@ -236,6 +238,24 @@ def build(scalars, blocks, labels=None, prev=None, now=None):
             pool = json.loads(pool_raw)
         except Exception:
             pool = None
+
+    escort_raw = blocks.get("escort", "").strip()
+    escort = None
+    if escort_raw:
+        try:
+            escort = json.loads(escort_raw)
+        except Exception:
+            escort = None
+    escort_dev = escort.get("dev") if (isinstance(escort, dict) and escort.get("active")) else None
+
+    bond_raw = blocks.get("bond", "").strip()
+    bond = None
+    if bond_raw:
+        try:
+            bond = json.loads(bond_raw)
+        except Exception:
+            bond = None
+
     pool_by_dev = {}
     if isinstance(pool, dict):
         for a in pool.get("accounts") or []:
@@ -383,7 +403,11 @@ def build(scalars, blocks, labels=None, prev=None, now=None):
         # 第 5 层 路由
         in_ecmp = dev in route_devs
         is_excluded = dev in excluded
-        if in_ecmp and not is_excluded:
+        is_escorted = bool(escort_dev and dev == escort_dev)
+        if is_escorted and is_excluded and not in_ecmp:
+            layers.append("escort")
+            detail.append("🎮 游戏护航独占（主力 PC 专享，已移出全屋 ECMP）")
+        elif in_ecmp and not is_excluded:
             layers.append("ok")
             detail.append("在默认路由 nexthop 中")
         elif in_ecmp and is_excluded:
@@ -398,6 +422,8 @@ def build(scalars, blocks, labels=None, prev=None, now=None):
             line_state = "bad"
         elif any(s == "unknown" for s in layers):
             line_state = "unknown"
+        elif any(s == "escort" for s in layers):
+            line_state = "escort"
         else:
             line_state = "online"
 
@@ -426,7 +452,7 @@ def build(scalars, blocks, labels=None, prev=None, now=None):
             "state": line_state,
             "virtual": virtual, "kind": kind, "parent": parent,
             "ping": ping, "auth_code": auth_code, "auth_ms": auth_ms,
-            "in_ecmp": in_ecmp, "excluded": is_excluded,
+            "in_ecmp": in_ecmp, "excluded": is_excluded, "escorted": is_escorted,
             "checkp": checkp.get(dev),
             "is_pool": is_pool, "pool_acct": pa,
             "rx_bytes": rx, "tx_bytes": tx,
@@ -462,7 +488,8 @@ def build(scalars, blocks, labels=None, prev=None, now=None):
 
     summary = {
         "total": len(lines_out),
-        "online": sum(1 for l in lines_out if l["state"] == "online"),
+        "online": sum(1 for l in lines_out if l["state"] in ("online", "escort")),
+        "escort": sum(1 for l in lines_out if l["state"] == "escort"),
         "bad": sum(1 for l in lines_out if l["state"] == "bad"),
         "unknown": sum(1 for l in lines_out if l["state"] == "unknown"),
         "ecmp": nexthop_count,
@@ -491,4 +518,6 @@ def build(scalars, blocks, labels=None, prev=None, now=None):
         "summary": summary,
         "ecmp_devs": route_devs,
         "pool": pool,
+        "escort": escort,
+        "bond": bond,
     }

@@ -117,6 +117,8 @@ python main.py --open
 
 浏览器将自动打开 `http://127.0.0.1:18765/`，即可看到所有物理墙口、虚拟线、账号池卡片与实时总带宽。
 
+> **进阶插件联动（v1.1）**：若后续安装了 [插件 A · 国内云单流聚合](04-plugin-cloud-bonding.md) 或 [插件 B · 游戏物理隔离护航](05-plugin-game-escort.md)，同步最新 `router/mon.sh` 与 `router/pool-rpc.sh` 后，面板顶部控制台与 Windows 托盘右键菜单会自动显现对应的一键开关与流量水位进度条（未安装插件时自动隐藏，零干扰）；自定义游戏进程白名单可复制 `monitor/games.example.json` 为 `monitor/games.json`。
+
 ### 4. Windows 开机零窗口静默常驻（可选）
 
 复制 `monitor/start.example.vbs` 为 `start.vbs` 并改好路径，在 Windows「任务计划程序」新建登录触发任务，动作填写：

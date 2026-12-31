@@ -233,6 +233,46 @@ def main():
     check("5 账号池：池线 eth0.4b 绑定到 P02", by["eth0.4b"]["is_pool"] is True
           and by["eth0.4b"]["pool_acct"]["id"] == "P02" and by["eth0.4b"]["pool_acct"]["others"] == 1)
 
+    # ---- 6. 游戏护航 BEGIN escort 解析与蓝态独占判定 ----
+    escort_lines = [
+        line("eth1", "A", "10.10.1.37"),
+        line("eth1b", "B", "10.10.1.59", parent="eth1", kind="macvlan"),
+        line("eth0.4", "C", "10.10.1.70", parent="eth0", vlan_id=4),
+    ]
+    raw_escort = make_mon(escort_lines, base_ports(), BASE_VLANS, route=["eth1b", "eth0.4"], exclude=("eth1",)) + (
+        "BEGIN escort\n"
+        + json.dumps({
+            "active": True, "dev": "eth1", "pc_ip": "192.168.1.100",
+            "since": 1700000000, "expires": 1700000900, "ttl_sec": 850,
+            "reason": "steam:730", "rule_ok": True, "mangle_ok": True, "in_exclude": True,
+        }, ensure_ascii=False)
+        + "\nEND escort\n"
+    )
+    st = run(raw_escort, labels)
+    by = {l["dev"]: l for l in st["lines"]}
+    check("6 游戏护航：eth1 判为 escort 蓝态且不报异常", by["eth1"]["state"] == "escort"
+          and by["eth1"]["display"][4] == "escort" and by["eth1"]["escorted"] is True)
+    check("6 游戏护航：summary 计入 online 且 bad=0", st["summary"]["online"] == 3
+          and st["summary"]["escort"] == 1 and st["summary"]["bad"] == 0 and st["summary"]["ecmp"] == 2,
+          json.dumps(st["summary"]))
+
+    # ---- 7. 国内单流聚合 BEGIN bond 解析与未安装兼容 ----
+    raw_bond = make_mon(escort_lines, base_ports(), BASE_VLANS) + (
+        "BEGIN bond\n"
+        + json.dumps({
+            "running": True, "dev": "gt0", "peer": "203.0.113.10",
+            "up_ok": 6, "total": 6, "day_date": "2026-12-31",
+            "day_user_bytes": 3221225472, "day_cloud_bytes": 6845104128,
+            "warn_gb": 8, "crit_gb": 12, "shape_mbps": 85,
+        }, ensure_ascii=False)
+        + "\nEND bond\n"
+    )
+    st_b = run(raw_bond, labels)
+    check("7 单流聚合：正确解析 bond 状态与每日流量字段", st_b["bond"] is not None
+          and st_b["bond"]["running"] is True and st_b["bond"]["up_ok"] == 6
+          and st_b["bond"]["day_cloud_bytes"] == 6845104128)
+    check("7 未装插件兼容：缺失 escort 块返回 None 不报错", st_b["escort"] is None)
+
     bad = [r for r in results if not r[1]]
     for name, ok, extra in results:
         print("%s  %s%s" % ("PASS" if ok else "FAIL", name, ("  -> " + extra) if extra and not ok else ""))

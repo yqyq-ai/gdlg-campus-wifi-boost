@@ -7,7 +7,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(BASE, "logs")
 LOG_PATH = os.path.join(LOG_DIR, "history.jsonl")
 
-_CODE = {"ok": "G", "bad": "R", "unknown": "?", "gray": "-"}
+_CODE = {"ok": "G", "escort": "E", "bad": "R", "unknown": "?", "gray": "-"}
 
 
 def append(state, now=None):

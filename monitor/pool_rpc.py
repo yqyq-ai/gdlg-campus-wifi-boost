@@ -59,6 +59,39 @@ def fetch_retired(timeout=15):
     return json.loads(out)
 
 
+def game_escort(cmd, reason="", timeout=25):
+    """调用受限 RPC /root/pool-rpc.sh game-escort on|off|renew|status [reason]。"""
+    if cmd not in ("on", "off", "renew", "status"):
+        raise ValueError("无效的 game-escort 指令")
+    remote = ("game-escort %s %s" % (cmd, reason)).strip()
+    with _LOCK:
+        rc, out, err = _exec(remote, timeout=timeout)
+    if rc != 0:
+        msg = err or out or ("game-escort 返回码 %d" % rc)
+        if "escort_not_installed" in msg or "forbidden" in msg:
+            raise RuntimeError("路由器尚未安装游戏护航插件（详见 docs/05-plugin-game-escort.md）")
+        if "no_other_wan_online" in msg:
+            raise RuntimeError("安全阀拦截：其余线路无在线备用，拒绝独占护航线以防全屋断网")
+        if "escort_dev_no_ip" in msg or "eth1_no_ip" in msg or "escort_table_missing" in msg or "table101_missing" in msg:
+            raise RuntimeError("护航线路当前未就绪（无 IP 或缺少对应源路由表）")
+        raise RuntimeError(msg)
+    return json.loads(out) if out else {"active": cmd in ("on", "renew")}
+
+
+def bond_switch(cmd, timeout=25):
+    """调用受限 RPC /root/pool-rpc.sh bond-switch on|off|status。"""
+    if cmd not in ("on", "off", "status"):
+        raise ValueError("无效的 bond-switch 指令")
+    with _LOCK:
+        rc, out, err = _exec("bond-switch " + cmd, timeout=timeout)
+    if rc != 0:
+        msg = err or out or ("bond-switch 返回码 %d" % rc)
+        if "bond_not_installed" in msg or "forbidden" in msg:
+            raise RuntimeError("路由器尚未安装国内单流聚合插件（详见 docs/04-plugin-cloud-bonding.md）")
+        raise RuntimeError(msg)
+    return json.loads(out) if out else {"running": cmd == "on"}
+
+
 def _format_summary(action, rc, out, err):
     text = out or err or ""
     last = text.splitlines()[-1] if text else ""

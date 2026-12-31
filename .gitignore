@@ -1,6 +1,7 @@
 # 严禁提交任何真实配置、凭据、私钥、日志与缓存
 **/config.json
 **/labels.json
+**/games.json
 **/known_hosts*
 **/logs/
 **/*.log

@@ -135,6 +135,48 @@ case "$ACTION" in
         [ -n "$_n" ] || _n="面板新增"
         exec sh /root/raas-pool.sh add "$_u" "$_p" "$_n"
         ;;
+    game-escort)
+        if [ ! -x /usr/local/bin/game-escort.sh ]; then
+            echo "RPC_ERR escort_not_installed" >&2
+            exit 1
+        fi
+        case "$ARG1" in
+            on|off|renew|status)
+                if [ -n "$ARG2" ] && ! printf '%s' "$ARG2" | grep -Eq '^[a-zA-Z0-9._:-]{1,64}$'; then
+                    echo "RPC_ERR bad_escort_reason" >&2
+                    exit 1
+                fi
+                exec sh /usr/local/bin/game-escort.sh "$ARG1" "$ARG2"
+                ;;
+            *)
+                echo "RPC_ERR bad_escort_cmd" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+    bond-switch)
+        if [ ! -x /usr/local/bin/glorytun-ctl.sh ]; then
+            echo "RPC_ERR bond_not_installed" >&2
+            exit 1
+        fi
+        case "$ARG1" in
+            on)
+                /usr/local/bin/glorytun-ctl.sh start >/dev/null 2>&1 || true
+                exec /usr/local/bin/glorytun-ctl.sh status-json
+                ;;
+            off)
+                /usr/local/bin/glorytun-ctl.sh stop >/dev/null 2>&1 || true
+                exec /usr/local/bin/glorytun-ctl.sh status-json
+                ;;
+            status)
+                exec /usr/local/bin/glorytun-ctl.sh status-json
+                ;;
+            *)
+                echo "RPC_ERR bad_bond_cmd" >&2
+                exit 1
+                ;;
+        esac
+        ;;
     *)
         echo "RPC_ERR forbidden" >&2
         exit 1

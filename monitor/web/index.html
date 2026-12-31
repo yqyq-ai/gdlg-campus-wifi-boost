@@ -22,6 +22,48 @@
 
 <div id="readout"></div>
 
+<section id="control-deck" class="control-deck hidden" aria-label="进阶插件一键控制">
+  <div class="deck-card hidden" id="escort-card">
+    <div class="deck-top">
+      <div class="deck-title-wrap">
+        <div class="deck-title"><span class="deck-led" id="escort-led"></span>🎮 游戏护航模式</div>
+        <div class="deck-sub" id="escort-sub">主力线物理独占 · 15 分钟心跳自愈</div>
+      </div>
+    </div>
+    <div class="deck-controls">
+      <div class="mode-switch" role="group" aria-label="游戏护航三态开关">
+        <button id="escort-auto" type="button" class="mode-btn"><i></i>自动护航</button>
+        <button id="escort-on" type="button" class="mode-btn"><i></i>强制开启</button>
+        <button id="escort-off" type="button" class="mode-btn"><i></i>强制关闭</button>
+      </div>
+    </div>
+    <div class="deck-meta" id="escort-meta">待机监听中（Steam 注册表 + 非 Steam 只读进程快照）</div>
+  </div>
+
+  <div class="deck-card hidden" id="bond-card">
+    <div class="deck-top">
+      <div class="deck-title-wrap">
+        <div class="deck-title"><span class="deck-led" id="bond-led"></span>🚀 国内单流聚合</div>
+        <div class="deck-sub" id="bond-sub">Glorytun UDP 聚合 · 每日双水位保护</div>
+      </div>
+    </div>
+    <div class="deck-controls">
+      <div class="mode-switch" role="group" aria-label="国内单流聚合开关">
+        <button id="bond-on" type="button" class="mode-btn"><i></i>开启聚合</button>
+        <button id="bond-off" type="button" class="mode-btn"><i></i>关闭</button>
+      </div>
+    </div>
+    <div class="deck-meta" id="bond-meta">读取隧道 gt0 状态中…</div>
+    <div class="bond-quota hidden" id="bond-quota">
+      <div class="bond-quota-head">
+        <span class="bond-quota-lbl">今日云流量水位</span>
+        <span class="bond-quota-val" id="bond-quota-val">-- / 8.0 GB</span>
+      </div>
+      <div class="bond-quota-track"><div class="bond-quota-fill" id="bond-quota-fill"></div></div>
+    </div>
+  </div>
+</section>
+
 <main>
   <section id="topo">
     <h2>线路走向<span class="hint">墙口 → 网线 → 账号。线牌上的五格指示灯从左到右是物理、接口、网关、认证、路由；坏的那一格变红，后面几格熄灭</span></h2>

@@ -1,4 +1,4 @@
-"""离线交互演示引擎（--demo 模式）：无需软路由即可完整体验 10 线光纤拓扑与拖拽换号。"""
+"""离线交互演示引擎（--demo 模式）：无需软路由即可完整体验 10 线光纤拓扑、拖拽换号与插件一键控制。"""
 import copy
 import random
 import threading
@@ -38,12 +38,25 @@ class DemoEngine:
         ]
         self._next_id = 12
 
-        # 预生成 60 轮历史时间线（全部正常，仅 eth0.4b 留 1 格演练红点展示告警效果）
+        # 演示模式内置进阶插件（游戏护航 + 国内云单流聚合）交互状态
+        self._escort_mode = "auto"
+        self._escort_active = False
+        self._escort_since = 0
+        self._escort_reason = ""
+        self._bond_running = True
+        self._bond_day_user_bytes = int(2.85 * 1073741824)
+        self._bond_warn_gb = 8
+        self._bond_crit_gb = 12
+        self._bond_shape_mbps = 85
+
+        # 预生成 60 轮历史时间线（含 eth0.4b 演练红点 + eth1 几格历史护航蓝点）
         self._devs = ["eth1", "eth1b", "eth0.3", "eth0.3b", "eth0.4", "eth0.4b", "eth0.4c", "eth0.4d", "eth0.4e", "eth0.4f"]
         now_i = int(self._now)
         self._hist_times = [time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now_i - (59 - i) * 30)) for i in range(60)]
         self._hist_devs = {d: ["GGGGG"] * 60 for d in self._devs}
         self._hist_devs["eth0.4b"][18] = "GGGR-"
+        for i in range(36, 44):
+            self._hist_devs["eth1"][i] = "GGGGE"
 
     def _pool_snapshot_unlocked(self):
         act = sum(1 for a in self._accounts if a["status"] == "active")
@@ -60,10 +73,103 @@ class DemoEngine:
             "accounts": copy.deepcopy(self._accounts),
         }
 
+    def _escort_snapshot_unlocked(self, now):
+        now_i = int(now)
+        ttl = 900 if self._escort_active else 0
+        router = {
+            "active": self._escort_active,
+            "dev": "eth1",
+            "pc_ip": "192.168.1.100",
+            "since": self._escort_since if self._escort_active else 0,
+            "expires": (now_i + ttl) if self._escort_active else 0,
+            "ttl_sec": ttl,
+            "reason": self._escort_reason if self._escort_active else "",
+            "rule_ok": self._escort_active,
+            "mangle_ok": self._escort_active,
+            "in_exclude": self._escort_active,
+        }
+        ctrl = {
+            "available": True,
+            "auto_detect_supported": True,
+            "dev": "eth1",
+            "mode": self._escort_mode,
+            "active": self._escort_active,
+            "detected_game": "示例游戏（演示模式）" if (self._escort_active and self._escort_mode == "auto") else None,
+            "detected_reason": self._escort_reason or None,
+            "cooldown_left": 0,
+            "router": router,
+            "eth1_warn": False,
+            "eth1_warn_dir": None,
+            "eth1_mbps": 1.2 if self._escort_active else 0.0,
+            "eth1_tx_mbps": 0.4 if self._escort_active else 0.0,
+            "last_error": None,
+        }
+        return router, ctrl
+
+    def _bond_snapshot_unlocked(self, now):
+        day_date = time.strftime("%Y-%m-%d", time.localtime(now))
+        cloud_bytes = int(self._bond_day_user_bytes * 2.125)
+        return {
+            "running": self._bond_running,
+            "dev": "gt0",
+            "peer": "203.0.113.10",
+            "up_ok": 6 if self._bond_running else 0,
+            "total": 6,
+            "day_date": day_date,
+            "day_user_bytes": self._bond_day_user_bytes,
+            "day_cloud_bytes": cloud_bytes,
+            "warn_gb": self._bond_warn_gb,
+            "crit_gb": self._bond_crit_gb,
+            "shape_mbps": self._bond_shape_mbps,
+        }
+
+    def set_escort_mode(self, mode):
+        if mode not in ("auto", "force_on", "force_off"):
+            raise ValueError("无效的护航模式（仅支持 auto / force_on / force_off）")
+        with self._lock:
+            now = time.time()
+            self._escort_mode = mode
+            if mode == "force_on":
+                self._escort_active = True
+                self._escort_since = int(now)
+                self._escort_reason = "manual_force_on"
+                self._hist_devs["eth1"][-1] = "GGGGE"
+                msg = "【演示模式】已强制开启游戏护航（eth1 物理独占，其余 9 线继续 ECMP）"
+            elif mode == "force_off":
+                self._escort_active = False
+                self._escort_since = 0
+                self._escort_reason = "manual_force_off"
+                self._hist_devs["eth1"][-1] = "GGGGG"
+                msg = "【演示模式】已强制关闭游戏护航（eth1 已放回 10 线 ECMP）"
+            else:
+                self._escort_active = False
+                self._escort_since = 0
+                self._escort_reason = ""
+                self._hist_devs["eth1"][-1] = "GGGGG"
+                msg = "【演示模式】已切换为自动护航（待机监听中，点击「强制开启」可立即体验蓝态独占）"
+            router, ctrl = self._escort_snapshot_unlocked(now)
+            return {"ok": True, "active": self._escort_active, "status": router, "escort_ctrl": ctrl, "message": msg}
+
+    def set_bond_enabled(self, enabled):
+        with self._lock:
+            now = time.time()
+            self._bond_running = bool(enabled)
+            bond = self._bond_snapshot_unlocked(now)
+            msg = (
+                "【演示模式】国内单流聚合已开启（gt0 6/6 UP OK）"
+                if self._bond_running
+                else "【演示模式】国内单流聚合已关闭（已退回免费 10 线 ECMP）"
+            )
+            return {"ok": True, "bond": bond, "message": msg}
+
     def snapshot(self):
         with self._lock:
             now = time.time()
+            if self._bond_running:
+                self._bond_day_user_bytes += 256 * 1024
             pool = self._pool_snapshot_unlocked()
+            escort, escort_ctrl = self._escort_snapshot_unlocked(now)
+            bond = self._bond_snapshot_unlocked(now)
             by_dev = {a["dev"]: a for a in pool["accounts"] if a["status"] == "active" and a["dev"] != "-"}
             meta = [
                 ("eth1", "A", "10.10.1.21", "02:00:00:00:01:01", False, None, None, {"kind": "physwan", "port": None, "group": "physwan", "label": "墙口①（物理 WAN）", "note": "约定，非推导结果"}),
@@ -78,24 +184,34 @@ class DemoEngine:
                 ("eth0.4f", "H", "10.10.1.30", "02:00:00:00:03:06", True, "macvlan", "eth0.4", {"kind": "port", "port": 2, "group": "port2", "label": "墙口③（LAN2）", "note": "VLAN 4"}),
             ]
             lines = []
+            ecmp_devs = []
             for dev, acct, ip, mac, virt, kind, parent, wall in meta:
-                rx_bps = random.randint(18_000_000, 29_000_000)
-                tx_bps = random.randint(800_000, 3_500_000)
+                is_esc = bool(self._escort_active and dev == "eth1")
+                if is_esc:
+                    rx_bps = random.randint(600_000, 1_800_000)
+                    tx_bps = random.randint(200_000, 700_000)
+                else:
+                    rx_bps = random.randint(18_000_000, 29_000_000)
+                    tx_bps = random.randint(800_000, 3_500_000)
                 self._rx[dev] += rx_bps // 8
                 self._tx[dev] += tx_bps // 8
                 pa = by_dev.get(dev)
                 is_pool = acct not in ("A", "B")
+                if not is_esc:
+                    ecmp_devs.append(dev)
+                layers = ["ok", "ok", "ok", "ok", "escort" if is_esc else "ok"]
+                route_detail = "🎮 游戏护航独占（主力 PC 专享，已移出全屋 ECMP）" if is_esc else "在默认路由 nexthop 中"
                 lines.append({
                     "dev": dev, "acct": acct, "exists": True, "ip": ip, "mac": mac, "gw": "10.10.0.1",
                     "wall": wall,
-                    "layers": ["ok"] * 5, "display": ["ok"] * 5,
+                    "layers": layers, "display": list(layers),
                     "detail": [
                         "port%d link:up 1000baseT" % wall["port"] if wall["port"] is not None else "设备载波 LOWER_UP（物理 WAN）",
-                        "IPv4 %s" % ip, "ping 10.10.0.1 通", "HTTP 200 · 24ms", "在默认路由 nexthop 中",
+                        "IPv4 %s" % ip, "ping 10.10.0.1 通", "HTTP 200 · 24ms", route_detail,
                     ],
-                    "state": "online", "virtual": virt, "kind": kind, "parent": parent,
+                    "state": "escort" if is_esc else "online", "virtual": virt, "kind": kind, "parent": parent,
                     "ping": "ok", "auth_code": 200, "auth_ms": 24.0,
-                    "in_ecmp": True, "excluded": False, "checkp": "OK",
+                    "in_ecmp": not is_esc, "excluded": is_esc, "escorted": is_esc, "checkp": "OK",
                     "is_pool": is_pool, "pool_acct": pa,
                     "rx_bytes": self._rx[dev], "tx_bytes": self._tx[dev],
                     "rx_errors": 0, "tx_errors": 0, "rx_dropped": 0, "tx_dropped": 0,
@@ -123,9 +239,19 @@ class DemoEngine:
                 "router": {"uptime_sec": 345600, "guard_pid": "1024", "guard_alive": True},
                 "switch": {"known": True, "enable_vlan": 1, "ports": ports},
                 "lines": lines, "tree": tree,
-                "summary": {"total": 10, "online": 10, "bad": 0, "unknown": 0, "ecmp": 10},
-                "ecmp_devs": list(self._devs),
+                "summary": {
+                    "total": 10,
+                    "online": 10,
+                    "escort": 1 if self._escort_active else 0,
+                    "bad": 0,
+                    "unknown": 0,
+                    "ecmp": len(ecmp_devs),
+                },
+                "ecmp_devs": ecmp_devs,
                 "pool": pool,
+                "escort": escort,
+                "escort_ctrl": escort_ctrl,
+                "bond": bond,
                 "poll": {"interval": 3, "count": 1, "last_error": None},
             }
 

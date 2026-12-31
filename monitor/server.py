@@ -1,4 +1,4 @@
-"""本地小服务：只监听 127.0.0.1，提供页面与 /api/state、/api/history、/api/refresh、/api/pool/*。"""
+"""本地小服务：只监听 127.0.0.1，提供页面与 /api/state、/api/history、/api/refresh、/api/escort、/api/bond、/api/pool/*。"""
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +18,7 @@ _CTYPE = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "LineMonitor/2.0"
+    server_version = "LineMonitor/2.1"
 
     def log_message(self, fmt, *args):
         pass
@@ -87,6 +87,35 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/refresh":
             self.server.app.request_refresh()
             self._send(200, '{"ok":true}', "application/json; charset=utf-8")
+            return
+        if path == "/api/escort":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n).decode("utf-8", "replace")) if 0 < n <= 4096 else {}
+                mode = str(body.get("mode") or "").strip()
+                res = self.server.app.set_escort_mode(mode)
+                self._send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8")
+            except ValueError as e:
+                self._send(400, json.dumps({"ok": False, "error": str(e), "message": str(e)}, ensure_ascii=False),
+                           "application/json; charset=utf-8")
+            except Exception as e:
+                self._send(500, json.dumps({"ok": False, "error": str(e), "message": "切换游戏护航失败：" + str(e)}, ensure_ascii=False),
+                           "application/json; charset=utf-8")
+            return
+        if path == "/api/bond":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n).decode("utf-8", "replace")) if 0 < n <= 4096 else {}
+                if "enabled" not in body:
+                    raise ValueError("缺少 enabled 参数")
+                res = self.server.app.set_bond_enabled(bool(body["enabled"]))
+                self._send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8")
+            except ValueError as e:
+                self._send(400, json.dumps({"ok": False, "error": str(e), "message": str(e)}, ensure_ascii=False),
+                           "application/json; charset=utf-8")
+            except Exception as e:
+                self._send(500, json.dumps({"ok": False, "error": str(e), "message": "切换单流聚合失败：" + str(e)}, ensure_ascii=False),
+                           "application/json; charset=utf-8")
             return
         if path == "/api/pool/action":
             try:
