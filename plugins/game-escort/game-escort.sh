@@ -5,6 +5,7 @@
 #   2. 自动绕过内网 / 组播 / 可选外部中继网段
 #   3. 防断网安全阀：其余线路至少 1 条在线才允许将独占口移出全局 ECMP
 #   4. 15 分钟心跳租约：超时由 raas-guard.sh 巡检自动释放并回 ECMP
+#   5. 幂等+原子规则更新：renew 时规则完整则零改动不清空链，消除续期断流空窗
 
 CONF_FILE="/etc/game-escort.conf"
 PC_IP="192.168.1.100"
@@ -50,20 +51,73 @@ is_active_valid() {
     [ "${ACTIVE:-0}" = "1" ] && [ "${EXPIRES:-0}" -gt "$_now" ]
 }
 
+mangle_rules_intact() {
+    _dump=$(iptables-save -t mangle 2>/dev/null) || return 1
+    _first=$(printf '%s\n' "$_dump" | grep '^-A PREROUTING ' | head -n 1)
+    [ "$_first" = "-A PREROUTING -s ${PC_IP}/32 -i br-lan -j GAME_ESCORT" ] || return 1
+    _jump_cnt=$(printf '%s\n' "$_dump" | grep -c "^-A PREROUTING -s ${PC_IP}/32 -i br-lan -j GAME_ESCORT\$")
+    [ "$_jump_cnt" = "1" ] || return 1
+    _cur=$(printf '%s\n' "$_dump" | grep '^-A GAME_ESCORT ')
+    _exp=$(
+        printf '%s\n' \
+            "-A GAME_ESCORT -d 192.168.0.0/16 -j RETURN" \
+            "-A GAME_ESCORT -d 10.0.0.0/8 -j RETURN" \
+            "-A GAME_ESCORT -d 172.16.0.0/12 -j RETURN" \
+            "-A GAME_ESCORT -d 224.0.0.0/4 -j RETURN" \
+            "-A GAME_ESCORT -d 198.18.0.0/15 -j RETURN"
+        for _cidr in $EXTRA_BYPASS_CIDRS; do
+            case "$_cidr" in
+                */*) printf '%s\n' "-A GAME_ESCORT -d ${_cidr} -j RETURN" ;;
+                *)   printf '%s\n' "-A GAME_ESCORT -d ${_cidr}/32 -j RETURN" ;;
+            esac
+        done
+        printf '%s\n' "-A GAME_ESCORT -j MARK --set-xmark ${MARK_VAL}/${MARK_VAL}"
+    )
+    [ "$_cur" = "$_exp" ]
+}
+
 ensure_mangle() {
-    iptables -t mangle -N GAME_ESCORT 2>/dev/null || true
-    iptables -t mangle -F GAME_ESCORT
-    iptables -t mangle -A GAME_ESCORT -d 192.168.0.0/16 -j RETURN
-    iptables -t mangle -A GAME_ESCORT -d 10.0.0.0/8 -j RETURN
-    iptables -t mangle -A GAME_ESCORT -d 172.16.0.0/12 -j RETURN
-    iptables -t mangle -A GAME_ESCORT -d 224.0.0.0/4 -j RETURN
-    iptables -t mangle -A GAME_ESCORT -d 198.18.0.0/15 -j RETURN
-    for _cidr in $EXTRA_BYPASS_CIDRS; do
-        iptables -t mangle -A GAME_ESCORT -d "$_cidr" -j RETURN
-    done
-    iptables -t mangle -A GAME_ESCORT -j MARK --or-mark "$MARK_VAL"
-    iptables -t mangle -C PREROUTING -i br-lan -s "$PC_IP" -j GAME_ESCORT 2>/dev/null \
-        || iptables -t mangle -I PREROUTING 1 -i br-lan -s "$PC_IP" -j GAME_ESCORT
+    if mangle_rules_intact; then
+        return 0
+    fi
+    if command -v iptables-restore >/dev/null 2>&1; then
+        (
+            printf '%s\n' \
+                "*mangle" \
+                ":GAME_ESCORT - [0:0]" \
+                "-F GAME_ESCORT" \
+                "-A GAME_ESCORT -d 192.168.0.0/16 -j RETURN" \
+                "-A GAME_ESCORT -d 10.0.0.0/8 -j RETURN" \
+                "-A GAME_ESCORT -d 172.16.0.0/12 -j RETURN" \
+                "-A GAME_ESCORT -d 224.0.0.0/4 -j RETURN" \
+                "-A GAME_ESCORT -d 198.18.0.0/15 -j RETURN"
+            for _cidr in $EXTRA_BYPASS_CIDRS; do
+                printf '%s\n' "-A GAME_ESCORT -d ${_cidr} -j RETURN"
+            done
+            printf '%s\n' \
+                "-A GAME_ESCORT -j MARK --or-mark ${MARK_VAL}" \
+                "COMMIT"
+        ) | iptables-restore --noflush
+    else
+        iptables -t mangle -N GAME_ESCORT 2>/dev/null || true
+        iptables -t mangle -F GAME_ESCORT
+        iptables -t mangle -A GAME_ESCORT -d 192.168.0.0/16 -j RETURN
+        iptables -t mangle -A GAME_ESCORT -d 10.0.0.0/8 -j RETURN
+        iptables -t mangle -A GAME_ESCORT -d 172.16.0.0/12 -j RETURN
+        iptables -t mangle -A GAME_ESCORT -d 224.0.0.0/4 -j RETURN
+        iptables -t mangle -A GAME_ESCORT -d 198.18.0.0/15 -j RETURN
+        for _cidr in $EXTRA_BYPASS_CIDRS; do
+            iptables -t mangle -A GAME_ESCORT -d "$_cidr" -j RETURN
+        done
+        iptables -t mangle -A GAME_ESCORT -j MARK --or-mark "$MARK_VAL"
+    fi
+    _first=$(iptables-save -t mangle 2>/dev/null | grep '^-A PREROUTING ' | head -n 1)
+    if [ "$_first" != "-A PREROUTING -s ${PC_IP}/32 -i br-lan -j GAME_ESCORT" ]; then
+        iptables -t mangle -I PREROUTING 1 -i br-lan -s "$PC_IP" -j GAME_ESCORT
+        for _ln in $(iptables -t mangle -L PREROUTING -n --line-numbers 2>/dev/null | awk '$2=="GAME_ESCORT" && $1>1 {print $1}' | sort -rn); do
+            iptables -t mangle -D PREROUTING "$_ln" 2>/dev/null || true
+        done
+    fi
 }
 
 remove_mangle() {
@@ -91,7 +145,9 @@ ensure_probe_path() {
         || ip rule add pref 300 oif "$ESCORT_DEV" lookup 200 2>/dev/null || true
     _gw=$(sh /root/raas.sh gwof "$ESCORT_DEV" 2>/dev/null)
     if [ -n "$_gw" ]; then
-        ip route replace default via "$_gw" dev "$ESCORT_DEV" table 200 metric 201 2>/dev/null || true
+        if ! ip route show table 200 dev "$ESCORT_DEV" 2>/dev/null | grep -q "^default via ${_gw} "; then
+            ip route replace default via "$_gw" dev "$ESCORT_DEV" table 200 metric 201 2>/dev/null || true
+        fi
     fi
 }
 

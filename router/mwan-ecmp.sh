@@ -266,8 +266,21 @@ done
 log "探活(绑定=$BINDING)：$_REPORT"
 
 # ---------- 动态拼 nexthop ----------
+ecmp_sig_current() {
+    ip route show default 2>/dev/null | awk '/via/{gw="";dev="";for(i=1;i<=NF;i++){if($i=="via")gw=$(i+1);if($i=="dev")dev=$(i+1);} if(gw!="" && dev!="") print gw, dev}' | sort
+}
+ecmp_sig_target() {
+    printf '%s\n' "$1" | awk '{for(i=1;i<=NF;i++){if($i=="via")gw=$(i+1);if($i=="dev"){dev=$(i+1); if(gw!="" && dev!="") print gw, dev; gw=""; dev=""}}}' | sort
+}
+_CUR_SIG=$(ecmp_sig_current)
+_TGT_SIG=$(ecmp_sig_target "$NH")
+
 if [ "$N" -ge 2 ]; then
-    if ipr replace default $NH 2>>"$LOG"; then
+    if [ -n "$_CUR_SIG" ] && [ "$_CUR_SIG" = "$_TGT_SIG" ] && [ "$MWAN_DRYRUN" != "1" ]; then
+        _first=$(echo "$NH" | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+        echo "$_first" > "$LASTOK"
+        log "✅ ECMP $N 线无变化，跳过路由刷新"
+    elif ipr replace default $NH 2>>"$LOG"; then
         _first=$(echo "$NH" | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
         [ "$MWAN_DRYRUN" = "1" ] || echo "$_first" > "$LASTOK"
         log "✅ ECMP $N 线已生效（$NH）"
@@ -277,8 +290,13 @@ if [ "$N" -ge 2 ]; then
 elif [ "$N" = "1" ]; then
     _dev=$(echo "$NH" | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
     _gw=$(echo "$NH"  | awk '{for(i=1;i<=NF;i++) if($i=="via"){print $(i+1); exit}}')
-    ipr replace default via "$_gw" dev "$_dev" 2>>"$LOG" \
-        && { [ "$MWAN_DRYRUN" = "1" ] || echo "$_dev" > "$LASTOK"; log "⚠ 仅 $_dev 可用，单线"; }
+    if [ -n "$_CUR_SIG" ] && [ "$_CUR_SIG" = "$_gw $_dev" ] && [ "$MWAN_DRYRUN" != "1" ]; then
+        echo "$_dev" > "$LASTOK"
+        log "⚠ 仅 $_dev 可用（单线无变化，跳过路由刷新）"
+    else
+        ipr replace default via "$_gw" dev "$_dev" 2>>"$LOG" \
+            && { [ "$MWAN_DRYRUN" = "1" ] || echo "$_dev" > "$LASTOK"; log "⚠ 仅 $_dev 可用，单线"; }
+    fi
 else
     _ld=$(cat "$LASTOK" 2>/dev/null)
     if [ -n "$_ld" ] && [ -n "$(ip4 "$_ld")" ]; then

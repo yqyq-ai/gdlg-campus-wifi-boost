@@ -5,7 +5,11 @@
 CONF_FILE="/etc/glorytun/bonding.conf"
 PEER_IP="203.0.113.10"
 PEER_PORT="5000"
-LOCAL_PORT="5000"
+LOCAL_PORT="5001"
+LOCAL_PORT_AUTO_ROTATE="1"
+LOCAL_PORT_MIN="5001"
+LOCAL_PORT_MAX="5099"
+LOCAL_PORT_FILE="/tmp/glorytun-local-port"
 DEV="gt0"
 TUN_IP="10.99.0.2/30"
 PEER_TUN_NET="10.99.0.0/30"
@@ -26,6 +30,22 @@ LOGFILE="/var/log/glorytun-gt0.log"
 STATE_DIR="/var/run/glorytun-paths"
 TRAFFIC_RAM="/tmp/glorytun-traffic.state"
 TRAFFIC_FLASH="/etc/glorytun/traffic-daily.state"
+
+pick_local_port() {
+    if [ "${LOCAL_PORT_AUTO_ROTATE:-1}" != "1" ]; then
+        echo "$LOCAL_PORT"
+        return 0
+    fi
+    _min="${LOCAL_PORT_MIN:-5001}"
+    _max="${LOCAL_PORT_MAX:-5099}"
+    _p=$(cat "$LOCAL_PORT_FILE" 2>/dev/null || echo $((_min - 1)))
+    case "$_p" in *[!0-9]*|"") _p=$((_min - 1)) ;; esac
+    _p=$((_p + 1))
+    [ "$_p" -gt "$_max" ] && _p="$_min"
+    [ "$_p" -lt "$_min" ] && _p="$_min"
+    echo "$_p" > "$LOCAL_PORT_FILE"
+    echo "$_p"
+}
 
 is_pool_dev() {
     case " $POOL_DEVS " in
@@ -198,6 +218,7 @@ cmd_start() {
             _oldpid=$(cat "$PIDFILE" 2>/dev/null)
             [ -n "$_oldpid" ] && kill "$_oldpid" 2>/dev/null || true
         fi
+        LOCAL_PORT=$(pick_local_port)
         "$GT_BIN" bind 0.0.0.0 "$LOCAL_PORT" to "$PEER_IP" "$PEER_PORT" dev "$DEV" keyfile "$KEYFILE" >>"$LOGFILE" 2>&1 &
         echo $! > "$PIDFILE"
         _i=0
